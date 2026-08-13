@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Neko 手机输入</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,sans-serif;background:#1a1a2e;color:#eee;display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:20px 16px;gap:14px}
+h1{font-size:1.1em;color:#ff69b4}
+.ring{width:110px;height:110px;border-radius:50%;border:3px solid #555;display:flex;align-items:center;justify-content:center;transition:all 0.4s;background:#16213e}
+.ring.idle{border-color:#555}
+.ring.waiting{border-color:#f39c12;box-shadow:0 0 20px rgba(243,156,18,0.3)}
+.ring.conv{border-color:#ff69b4;box-shadow:0 0 30px rgba(255,105,180,0.35)}
+.ring.speaking{border-color:#e74c3c;box-shadow:0 0 40px rgba(231,76,60,0.5);animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 30px rgba(231,76,60,0.5)}50%{box-shadow:0 0 60px rgba(231,76,60,0.8)}}
+.ring .icon{font-size:2.2em}
+.state{font-size:.85em;color:#aaa;text-align:center}
+.kws{background:#16213e;border-radius:10px;padding:6px 12px;font-size:.7em;color:#ff69b4;text-align:center;min-height:1.5em}
+.bar{width:100%;max-width:300px;height:4px;background:#222;overflow:hidden}
+.bar-fill{height:100%;background:#ff69b4;width:0%;transition:width .05s}
+.btn{display:block;width:80%;max-width:280px;padding:14px;border:none;border-radius:16px;font-size:1em;font-weight:bold;cursor:pointer;background:#e74c3c;color:#fff;text-align:center}
+.btn:active{transform:scale(0.95)}
+.btn:disabled{background:#555;color:#888}
+.log{background:#0f0f23;border-radius:8px;padding:8px;width:100%;max-width:340px;max-height:80px;overflow-y:auto;font-size:.6em;color:#7f8c8d;font-family:monospace}
+</style>
+</head>
+<body><h1>Neko 语音测试</h1>
+<div class="ring idle" id="ring"><div class="icon" id="ringIcon">🎤</div></div>
+<div class="state" id="stateText">说"小秘书"唤醒</div>
+<div class="kws" id="kwsBox">等待唤醒词...</div>
+<div class="bar"><div class="bar-fill" id="barFill"></div></div>
+<button class="btn" id="byeBtn" disabled onclick="doBye()">👋 说完了(再见)</button>
+<div class="log" id="log"></div>
+
+<script>
+const WS='wss://'+location.hostname+':8766',SR=16000;
+const SILENCE_SAVE=3000,MIN_CHUNK=SR*0.3;
+// STATE enum (互斥)
+const S={IDLE:'idle',WAIT_SPEAKER:'wait_speaker',CONV:'conv'};
+let state=S.IDLE;
+
+let ws,stream,audioCtx,processor;
+let speechBuf=[],silenceTail=[],lastSpeechTime=0,silenceTimer=null,chunkN=0;
+let isSpeaking=false;
+
+const el=id=>document.getElementById(id);
+function log(m){el('log').innerHTML='['+new Date().toLocaleTimeString().slice(-8)+'] '+m+'<br>'+el('log').innerHTML.split('<br>').slice(0,5).join('<br>')}
+function setRing(c){el('ring').className='ring '+c}
+function wsSend(o){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(o))}
+
+// ── 状态切换(互斥) ──
+function goIdle(){
+  state=S.IDLE;if(silenceTimer)clearInterval(silenceTimer);
+  speechBuf=[];silenceTail=[];chunkN=0;isSpeaking=false;
+  setRing('idle');el('stateText').textContent='说"小秘书"唤醒';
+  el('kwsBox').textContent='等待唤醒词...';
+  el('byeBtn').disabled=true;
+}
+function goConv(){
+  state=S.CONV;isSpeaking=false;speechBuf=[];silenceTail=[];lastSpeechTime=Date.now();chunkN=0;
+  setRing('conv');el('stateText').textContent='对话中...';
+  el('byeBtn').disabled=false;
+  log('🎙️ 对话开始');
+  startSilenceCheck();
+}
+
+// ── WebSocket ──
+function connect(){
+  ws=new WebSocket(WS);
+  ws.onopen=()=>log('已连接');
+  ws.onclose=()=>setTimeout(connect,2000);
+  ws.onmessage=(e)=>{
+    if(typeof e.data!=='string')return;
+    try{
+      const m=JSON.parse(e.data);
+      if(m.type==='play_done'&&state===S.WAIT_SPEAKER){goConv()}
+      if(m.type==='bye_done'&&state===S.CONV){goIdle()}
+      if(m.type==='kws_detect'){
+        el('kwsBox').textContent='检测到: '+m.text;
+        // ★ 互斥: 只在IDLE响应"小秘书"
+        if(state===S.IDLE&&(m.text.includes('小秘书')||m.text.includes('小助手'))){
+          state=S.WAIT_SPEAKER;
+          setRing('waiting');el('stateText').textContent='音箱播放中...';
+          log('🔥 KWS: '+m.text);wsSend({type:'wake'});
+        }
+        // ★ CONV模式下仅响应"再见"(作为辅助,主要靠按钮)
+        if(state===S.CONV&&(m.text.includes('再见')||m.text.includes('退出'))){
+          log('👋 KWS辅助: '+m.text);doBye();
+        }
+      }
+    }catch{}
+  }
+}
+
+// ── 再见按钮 ──
+function doBye(){
+  if(state!==S.CONV)return;
+  saveChunk();
+  log('👋 再见');el('kwsBox').textContent='正在退出...';
+  wsSend({type:'bye'});
+  state=S.IDLE;if(silenceTimer)clearInterval(silenceTimer);
+  setRing('idle');el('stateText').textContent='退出中...';el('byeBtn').disabled=true;
+}
+
+// ── 麦克风 ──
+async function initMic(){
+  if(stream)return;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{sampleRate:SR,channelCount:1,echoCancellation:true,noiseSuppression:true}});
+    audioCtx=audioCtx||new AudioContext({sampleRate:SR});
+    const src=audioCtx.createMediaStreamSource(stream);
+    processor=audioCtx.createScriptProcessor(2048,1,1);
+    src.connect(processor);processor.connect(audioCtx.destination);
+    processor.onaudioprocess=(e)=>{
+      const input=e.inputBuffer.getChannelData(0);
+      const i16=new Int16Array(input.length);let sum=0;
+      for(let i=0;i<input.length;i++){i16[i]=Math.max(-32768,Math.min(32767,input[i]*32768));sum+=Math.abs(i16[i])}
+      const level=Math.round(sum/input.length);
+      el('barFill').style.width=Math.min(100,level/50)+'%';
+
+      // KWS音频总是发送
+      const bin=new Uint8Array(i16.buffer);
+      wsSend({type:'kws_audio',data:btoa(String.fromCharCode(...bin))});
+
+      if(state===S.CONV){
+        const avg=i16.reduce((a,v)=>a+Math.abs(v),0)/i16.length;
+        if(avg>SILENCE_SAVE*0.15){ // 有声音
+          speechBuf.push(i16);lastSpeechTime=Date.now();
+          if(!isSpeaking){isSpeaking=true;setRing('speaking');el('stateText').textContent='说话中...'}
+        }else if(isSpeaking){
+          silenceTail.push(i16); // 只记录说话后的静音尾巴
+        }
+      }
+    };
+    log('🎤 就绪');
+  }catch(e){log('❌'+e.message)}
+}
+
+function startSilenceCheck(){
+  silenceTimer=setInterval(()=>{
+    if(state!==S.CONV||!isSpeaking)return;
+    if(Date.now()-lastSpeechTime>SILENCE_SAVE)saveChunk();
+  },300);
+}
+
+function saveChunk(){
+  if(speechBuf.length===0)return;
+  const total=speechBuf.reduce((s,c)=>s+c.length,0);
+  if(total<MIN_CHUNK){speechBuf=[];silenceTail=[];return}
+  const merged=new Int16Array(total);let off=0;
+  for(const c of speechBuf)merged.set(c,off),off+=c.length;
+  const bin=new Uint8Array(merged.buffer);
+  for(let i=0;i<bin.length;i+=4096)wsSend({type:'audio',data:btoa(String.fromCharCode(...bin.slice(i,i+4096)))});
+  chunkN++;wsSend({type:'audio_done',tag:'chunk'+chunkN});
+  log('💾 chunk'+chunkN+': '+(total/SR).toFixed(1)+'s');
+  // 重置，但保留一点静音尾巴给下一段
+  speechBuf=silenceTail.slice(-Math.floor(SR*1.5/2048));
+  silenceTail=[];isSpeaking=false;setRing('conv');el('stateText').textContent='对话中...';
+}
+
+connect();initMic();
+</script></body></html>

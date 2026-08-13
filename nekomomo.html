@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>nekomomo ♡ 语音通话</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Quicksand:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden}
+body{
+  background:#123a62;
+  display:flex;align-items:center;justify-content:center;
+  font-family:"Quicksand","PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,sans-serif;
+  user-select:none;
+  color:#fff;
+}
+/* 外层虚化背景 */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;
+  background:#1a4a78 url('视觉素材/nekomomo/背景.png') center/cover no-repeat;
+  filter:blur(26px) brightness(.72) saturate(1.15);
+  transform:scale(1.1);
+}
+
+#wrap{position:relative;z-index:1}
+#stage{
+  position:relative;width:1152px;height:2048px;flex:none;
+  transform-origin:top left;
+  background:url('视觉素材/nekomomo/背景.png') center/cover no-repeat;
+  border-radius:48px;overflow:hidden;
+  box-shadow:
+    0 40px 100px rgba(0,10,30,.55),
+    0 0 0 1px rgba(255,255,255,.18),
+    inset 0 0 80px rgba(120,180,255,.08);
+}
+@media (max-width:600px){#stage{border-radius:0}}
+
+.layer{position:absolute;pointer-events:none}
+.clickable{pointer-events:auto;cursor:pointer}
+img{display:block;max-width:none;-webkit-user-drag:none}
+
+/* ========== 标题区 ========== */
+#titleBlock{
+  top:155px;left:0;width:100%;
+  display:flex;flex-direction:column;align-items:center;
+  z-index:5;
+}
+#titleDeco{
+  width:560px;height:86px;position:relative;
+  display:flex;align-items:center;justify-content:center;
+  margin-bottom:2px;
+}
+/* 装饰虚线弧 + 星星 + 蝴蝶结 */
+#titleDeco .arc{
+  position:absolute;left:50%;top:58%;
+  width:520px;height:70px;
+  transform:translate(-50%,-100%);
+  border:none;
+  border-top:2.5px dashed rgba(220,240,255,.82);
+  border-radius:50% 50% 0 0 / 100% 100% 0 0;
+  filter:drop-shadow(0 0 8px rgba(180,220,255,1));
+  opacity:.9;
+}
+#titleDeco .star{
+  position:absolute;color:#f2f9ff;font-size:28px;
+  text-shadow:0 0 10px #bfe0ff,0 0 22px #9fd0ff,0 0 40px rgba(140,200,255,.9);
+  animation:twinkle 2.8s ease-in-out infinite;
+}
+#titleDeco .star.s1{left:36px;top:28px;font-size:20px}
+#titleDeco .star.s2{left:110px;top:8px;animation-delay:-.7s;font-size:24px}
+#titleDeco .star.s3{right:110px;top:8px;animation-delay:-1.4s;font-size:24px}
+#titleDeco .star.s4{right:36px;top:28px;font-size:20px;animation-delay:-2.1s}
+#titleDeco .star.s5{left:200px;top:0;font-size:18px;animation-delay:-.3s}
+#titleDeco .star.s6{right:200px;top:0;font-size:18px;animation-delay:-1.8s}
+#titleDeco .bow{
+  position:relative;z-index:2;
+  width:92px;height:74px;
+  filter:drop-shadow(0 0 14px rgba(190,225,255,1)) drop-shadow(0 4px 12px rgba(60,120,200,.4));
+}
+#titleDeco .bow svg{width:100%;height:100%}
+
+#titleText{
+  font-family:"Great Vibes",cursive;
+  font-size:138px;line-height:1.05;
+  letter-spacing:6px;
+  color:#fff;
+  text-shadow:
+    0 0 12px rgba(210,235,255,1),
+    0 0 32px rgba(170,215,255,1),
+    0 0 64px rgba(130,195,255,.75),
+    0 2px 14px rgba(30,80,150,.45);
+  margin-top:-4px;
+}
+
+/* ========== 头像区 ========== */
+#avatarWrap{
+  /* 在 nekomomo 标题底部(~375) 与气泡顶部(1225) 之间垂直居中 */
+  top:395px;left:50%;
+  width:1000px;height:860px;
+  transform:translateX(-50%);
+  z-index:4;
+}
+#avatarClip{
+  position:absolute;
+  /* frame 1354x1153, hole center~(676,486), diam~870; width 1000 => scale~0.7386 */
+  left:176px;top:38px;
+  width:642px;height:642px;
+  border-radius:50%;
+  overflow:hidden;
+  box-shadow:
+    0 0 0 3px rgba(235,248,255,.6),
+    0 0 48px rgba(140,200,255,.5),
+    inset 0 0 30px rgba(80,140,220,.15);
+  background:#8ec4ef;
+}
+#avatarClip img{
+  width:100%;height:100%;
+  object-fit:cover;
+  object-position:center 16%;
+  transform:scale(1.06);
+}
+#frame{
+  position:absolute;left:0;top:0;width:1000px;
+  filter:drop-shadow(0 12px 30px rgba(40,90,160,.3));
+  pointer-events:none;
+  z-index:2;
+}
+#frame img{width:100%;height:auto}
+
+/* 头像呼吸光晕 */
+#avatarGlow{
+  position:absolute;left:154px;top:16px;width:686px;height:686px;
+  border-radius:50%;
+  background:radial-gradient(circle,rgba(190,225,255,.4) 0%, rgba(140,200,255,.14) 45%, transparent 70%);
+  animation:pulseGlow 4s ease-in-out infinite;
+  z-index:0;pointer-events:none;
+}
+
+/* ========== 聊天气泡（毛玻璃，可动态改字） ========== */
+#bubble{
+  top:1225px;left:50%;
+  transform:translateX(-50%);
+  min-width:352px;max-width:770px;
+  padding:24px 56px 28px;
+  z-index:6;
+  background:linear-gradient(180deg, rgba(255,255,255,.62), rgba(210,235,255,.48));
+  border:2px solid rgba(255,255,255,.95);
+  border-radius:42px;
+  backdrop-filter:blur(22px) saturate(1.35);
+  -webkit-backdrop-filter:blur(22px) saturate(1.35);
+  box-shadow:
+    0 8px 34px rgba(100,160,230,.32),
+    inset 0 1px 24px rgba(255,255,255,.62),
+    inset 0 -8px 28px rgba(180,215,255,.22),
+    0 0 0 1px rgba(180,220,255,.32);
+  color:#fff;
+  font-size:36px;
+  font-weight:700;
+  letter-spacing:4px;
+  text-align:center;
+  line-height:1.45;
+  text-shadow:
+    0 1px 0 rgba(40,90,150,.35),
+    0 2px 6px rgba(20,60,120,.45),
+    0 0 10px rgba(160,210,255,.95),
+    0 0 22px rgba(140,200,255,.75),
+    0 0 36px rgba(120,190,255,.45);
+  -webkit-text-stroke:0.4px rgba(255,255,255,.25);
+  pointer-events:auto;
+  transition:opacity .3s, transform .3s;
+}
+#bubble .spark{opacity:.92;margin:0 8px;font-size:.92em;font-weight:600}
+
+/* ========== 控制按钮 ========== */
+#controls{
+  top:1385px;left:0;width:100%;height:320px;
+  z-index:7;
+}
+.btn{
+  position:absolute;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  transition:transform .18s ease, filter .25s ease;
+}
+.btn img{filter:drop-shadow(0 8px 18px rgba(40,90,160,.28))}
+.btn .label{
+  color:rgba(255,255,255,.94);
+  font-size:30px;
+  letter-spacing:6px;
+  text-shadow:0 0 12px rgba(150,205,255,.95), 0 2px 6px rgba(20,60,120,.4);
+}
+.btn:active{transform:scale(.92)}
+#btnMic{left:148px;top:48px}
+#btnMic img{width:172px}
+#btnHangup{left:50%;top:0;transform:translateX(-50%)}
+#btnHangup img{width:236px;filter:drop-shadow(0 10px 22px rgba(220,100,150,.28)) drop-shadow(0 0 18px rgba(255,180,210,.35))}
+#btnHangup .label{
+  color:#ffe4f0;
+  text-shadow:0 0 14px rgba(255,160,200,.95), 0 2px 6px rgba(120,40,80,.35);
+  margin-top:-6px;
+}
+#btnHangup:active{transform:translateX(-50%) scale(.92)}
+#btnSpeaker{right:148px;top:48px}
+#btnSpeaker img{width:172px}
+
+.muted{filter:grayscale(.9) brightness(.75) !important}
+.muted img{filter:grayscale(.9) brightness(.75) drop-shadow(0 6px 12px rgba(0,0,0,.2)) !important}
+.speaker-on img{
+  filter:drop-shadow(0 0 22px rgba(150,215,255,1)) drop-shadow(0 8px 18px rgba(40,90,160,.28)) saturate(1.3) !important;
+}
+
+/* ========== 底部输入 ========== */
+#bottomBar{
+  top:1835px;left:0;width:100%;
+  display:flex;align-items:center;justify-content:center;gap:20px;
+  z-index:8;
+  padding:0 64px;
+  pointer-events:none;
+}
+#inputbar{
+  position:relative;
+  flex:1;max-width:720px;height:92px;
+  display:flex;align-items:center;gap:14px;
+  padding:0 28px 0 34px;
+  background:linear-gradient(180deg, rgba(255,255,255,.4), rgba(200,230,255,.3));
+  border:2px solid rgba(255,255,255,.85);
+  border-radius:46px;
+  backdrop-filter:blur(10px) saturate(1.15);
+  -webkit-backdrop-filter:blur(10px) saturate(1.15);
+  box-shadow:
+    0 8px 28px rgba(100,160,230,.28),
+    inset 0 1px 16px rgba(255,255,255,.4);
+  pointer-events:auto;
+}
+/* 两端丝带装饰 */
+#inputbar::before,
+#inputbar::after{
+  content:'';
+  position:absolute;top:50%;
+  width:22px;height:36px;
+  background:rgba(230,245,255,.55);
+  border:1.5px solid rgba(255,255,255,.7);
+  border-radius:10px;
+  transform:translateY(-50%);
+  box-shadow:0 0 10px rgba(180,220,255,.5);
+}
+#inputbar::before{left:-10px;transform:translateY(-50%) rotate(-18deg)}
+#inputbar::after{right:-10px;transform:translateY(-50%) rotate(18deg)}
+#inputbar .arrow{
+  flex:none;opacity:.75;font-size:28px;
+  text-shadow:0 0 8px rgba(160,210,255,.9);
+}
+#inputbar input{
+  flex:1;background:none;border:none;outline:none;
+  color:#fff;font-size:32px;letter-spacing:2px;
+  font-family:inherit;
+  text-shadow:0 0 8px rgba(140,195,255,.75);
+  min-width:0;
+}
+#inputbar input::placeholder{color:rgba(255,255,255,.72)}
+#inputbar .heart{
+  width:42px;height:42px;flex:none;
+  cursor:pointer;
+  filter:drop-shadow(0 0 10px rgba(255,150,190,.85));
+  transition:transform .15s;
+}
+#inputbar .heart:active{transform:scale(1.15)}
+
+#contacts{
+  width:100px;height:100px;flex:none;
+  pointer-events:auto;
+  transition:transform .15s;
+  filter:drop-shadow(0 6px 14px rgba(40,90,160,.3));
+}
+#contacts:active{transform:scale(.92)}
+#contacts img{width:100%;height:100%;object-fit:contain}
+
+/* ========== 蝴蝶 ========== */
+.bfly{
+  position:absolute;z-index:3;pointer-events:none;
+  will-change:transform,filter;
+  filter:
+    drop-shadow(0 0 10px rgba(210,235,255,.95))
+    drop-shadow(0 0 26px rgba(160,210,255,.55))
+    drop-shadow(0 6px 10px rgba(40,90,160,.25));
+}
+.bfly img{width:100%;height:auto;display:block;transform-origin:center center;animation:wing 1.1s ease-in-out infinite}
+/* 多只蝴蝶位置 / 翻转 / 动画节奏 */
+#bfly1{top:260px;left:30px;width:172px;animation:fly1 6.5s ease-in-out infinite}
+#bfly2{top:340px;right:34px;width:152px;animation:fly2 7.2s ease-in-out infinite;animation-delay:-1.5s}
+#bfly2 img{animation:wingFlip 1.25s ease-in-out infinite}
+#bfly3{top:600px;right:24px;width:96px;animation:fly3 5s ease-in-out infinite;animation-delay:-.8s;opacity:.92}
+#bfly3 img{animation:wingFlipRot 0.95s ease-in-out infinite}
+#bfly4{top:1100px;left:40px;width:104px;animation:fly1 5.8s ease-in-out infinite;animation-delay:-2.4s;opacity:.92}
+#bfly4 img{animation:wingFlipRot2 1.35s ease-in-out infinite}
+#bfly5{top:1660px;left:84px;width:80px;animation:fly3 6.2s ease-in-out infinite;animation-delay:-3s;opacity:.88}
+#bfly5 img{animation:wingRot 1.05s ease-in-out infinite}
+#bfly6{top:1560px;right:72px;width:74px;animation:fly2 4.8s ease-in-out infinite;animation-delay:-1.2s;opacity:.82}
+#bfly6 img{animation:wingFlip 1.15s ease-in-out infinite}
+
+/* ========== 星光 ========== */
+.sparkle{
+  position:absolute;z-index:2;pointer-events:none;
+  color:#fff;
+  text-shadow:0 0 10px #bfe0ff,0 0 24px #9fd0ff,0 0 40px rgba(140,200,255,.7);
+  animation:twinkle 2.6s ease-in-out infinite;
+}
+
+/* ========== 微尘光点 ========== */
+.dust{
+  position:absolute;border-radius:50%;pointer-events:none;z-index:2;
+  background:radial-gradient(circle, rgba(255,255,255,.95), rgba(180,220,255,.2) 60%, transparent 70%);
+  animation:dustFloat 7s ease-in-out infinite;
+}
+
+/* ========== 挂断遮罩 ========== */
+#endOverlay{
+  position:absolute;inset:0;z-index:50;
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:24px;
+  background:rgba(12,40,78,.52);
+  backdrop-filter:blur(12px);
+  color:#fff;cursor:pointer;
+}
+#endOverlay .t1{
+  font-size:56px;letter-spacing:10px;
+  text-shadow:0 0 28px rgba(150,205,255,1);
+  font-weight:500;
+}
+#endOverlay .t2{font-size:30px;opacity:.82;letter-spacing:6px}
+[v-cloak]{display:none}
+
+/* ========== 动画 ========== */
+@keyframes fly1{
+  0%,100%{transform:translate(0,0) rotate(0deg)}
+  25%{transform:translate(14px,-18px) rotate(6deg)}
+  50%{transform:translate(-6px,-30px) rotate(-3deg)}
+  75%{transform:translate(10px,-14px) rotate(4deg)}
+}
+@keyframes fly2{
+  0%,100%{transform:translate(0,0) rotate(0deg)}
+  30%{transform:translate(-16px,-20px) rotate(-8deg)}
+  60%{transform:translate(8px,-32px) rotate(5deg)}
+  85%{transform:translate(-10px,-12px) rotate(-3deg)}
+}
+@keyframes fly3{
+  0%,100%{transform:translate(0,0) scale(1)}
+  50%{transform:translate(8px,-22px) scale(1.06)}
+}
+@keyframes wing{
+  0%,100%{transform:scaleX(1) scaleY(1)}
+  50%{transform:scaleX(.82) scaleY(1.04)}
+}
+@keyframes wingFlip{
+  0%,100%{transform:scaleX(-1) scaleY(1)}
+  50%{transform:scaleX(-.82) scaleY(1.04)}
+}
+@keyframes wingFlipRot{
+  0%,100%{transform:scaleX(-1) rotate(-12deg) scaleY(1)}
+  50%{transform:scaleX(-.82) rotate(-12deg) scaleY(1.04)}
+}
+@keyframes wingFlipRot2{
+  0%,100%{transform:scaleX(-1) rotate(-20deg) scaleY(1)}
+  50%{transform:scaleX(-.82) rotate(-20deg) scaleY(1.04)}
+}
+@keyframes wingRot{
+  0%,100%{transform:rotate(16deg) scaleX(1) scaleY(1)}
+  50%{transform:rotate(16deg) scaleX(.82) scaleY(1.04)}
+}
+@keyframes twinkle{
+  0%,100%{opacity:.18;transform:scale(.7)}
+  50%{opacity:1;transform:scale(1.18)}
+}
+@keyframes pulseGlow{
+  0%,100%{opacity:.55;transform:scale(1)}
+  50%{opacity:1;transform:scale(1.04)}
+}
+@keyframes dustFloat{
+  0%,100%{transform:translateY(0);opacity:.25}
+  50%{transform:translateY(-28px);opacity:.85}
+}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <!-- 标题 -->
+    <div class="layer" id="titleBlock">
+      <div id="titleDeco">
+        <div class="arc"></div>
+        <span class="star s1">✦</span>
+        <span class="star s2">✦</span>
+        <span class="star s5">✦</span>
+        <div class="bow" aria-hidden="true">
+          <svg viewBox="0 0 92 74" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="bowG" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="40%" stop-color="#d8eeff"/>
+                <stop offset="100%" stop-color="#9ecaf5"/>
+              </linearGradient>
+              <linearGradient id="gemG" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#e8f6ff"/>
+                <stop offset="100%" stop-color="#4f9ee0"/>
+              </linearGradient>
+            </defs>
+            <path d="M45 32 C32 6 6 5 4 24 C2 36 20 42 40 39" fill="url(#bowG)" stroke="rgba(255,255,255,.95)" stroke-width="1.4"/>
+            <path d="M47 32 C60 6 86 5 88 24 C90 36 72 42 52 39" fill="url(#bowG)" stroke="rgba(255,255,255,.95)" stroke-width="1.4"/>
+            <path d="M40 39 C32 50 24 68 32 70 C37 60 42 50 45 42" fill="url(#bowG)" stroke="rgba(255,255,255,.9)" stroke-width="1.1"/>
+            <path d="M52 39 C60 50 68 68 60 70 C55 60 50 50 47 42" fill="url(#bowG)" stroke="rgba(255,255,255,.9)" stroke-width="1.1"/>
+            <ellipse cx="46" cy="35" rx="8.5" ry="9.5" fill="url(#bowG)" stroke="rgba(255,255,255,1)" stroke-width="1.4"/>
+            <path d="M46 48 C42.5 44.2 37.5 45.2 37.5 49.5 C37.5 52.8 46 59 46 59 C46 59 54.5 52.8 54.5 49.5 C54.5 45.2 49.5 44.2 46 48Z" fill="url(#gemG)" stroke="rgba(255,255,255,.95)" stroke-width="1"/>
+          </svg>
+        </div>
+        <span class="star s6">✦</span>
+        <span class="star s3">✦</span>
+        <span class="star s4">✦</span>
+      </div>
+      <div id="titleText">nekomomo</div>
+    </div>
+
+    <!-- 头像 + 花环框 -->
+    <div class="layer" id="avatarWrap">
+      <div id="avatarGlow"></div>
+      <div id="avatarClip">
+        <img src="视觉素材/nekomomo/头像.jpg" alt="nekomomo">
+      </div>
+      <div id="frame">
+        <img src="视觉素材/nekomomo/ready/frame.png" alt="">
+      </div>
+    </div>
+
+    <!-- 聊天气泡 -->
+    <div class="layer" id="bubble">
+      <span class="spark">✦</span>
+      <span>{{ bubbleText }}</span>
+      <span class="spark">✦</span>
+    </div>
+
+    <!-- 控制按钮 -->
+    <div class="layer" id="controls">
+      <div class="btn clickable" id="btnMic" :class="{muted:micMuted}" @click="micMuted=!micMuted" title="麦克风">
+        <img src="视觉素材/nekomomo/ready/mic.png" alt="麦克风">
+        <div class="label">麦克风</div>
+      </div>
+      <div class="btn clickable" id="btnHangup" @click="toggleCall" title="挂断">
+        <img src="视觉素材/nekomomo/ready/hangup.png" alt="挂断">
+        <div class="label">挂断</div>
+      </div>
+      <div class="btn clickable" id="btnSpeaker" :class="{'speaker-on':speakerOn}" @click="speakerOn=!speakerOn" title="免提">
+        <img src="视觉素材/nekomomo/ready/speaker.png" alt="免提">
+        <div class="label">免提</div>
+      </div>
+    </div>
+
+    <!-- 底部输入 -->
+    <div class="layer" id="bottomBar">
+      <div id="inputbar">
+        <span class="arrow">➢</span>
+        <input v-model="draft" type="text" placeholder="说点什么…" @keyup.enter="send" autocomplete="off">
+        <svg class="heart" viewBox="0 0 24 24" fill="#f7a8c4" @click="send" aria-label="发送">
+          <path d="M12 21s-7.5-4.9-10-9.5C.5 8 2 4.5 5.5 4c2-.3 3.9.7 4.9 2.3h1.2C12.6 4.7 14.5 3.7 16.5 4 20 4.5 21.5 8 20 11.5 17.5 16.1 12 21 12 21z"/>
+        </svg>
+      </div>
+      <div class="clickable" id="contacts" title="通讯录">
+        <img src="视觉素材/nekomomo/ready/contacts.png" alt="通讯录">
+      </div>
+    </div>
+
+    <!-- 蝴蝶（同一素材 + 翻转/缩放/动效） -->
+    <div class="bfly" id="bfly1"><img src="视觉素材/nekomomo/ready/bfly.png" alt=""></div>
+    <div class="bfly" id="bfly2"><img src="视觉素材/nekomomo/ready/bfly.png" alt=""></div>
+    <div class="bfly" id="bfly3"><img src="视觉素材/nekomomo/ready/bfly.png" alt=""></div>
+    <div class="bfly" id="bfly4"><img src="视觉素材/nekomomo/ready/bfly.png" alt=""></div>
+    <div class="bfly" id="bfly5"><img src="视觉素材/nekomomo/ready/bfly.png" alt=""></div>
+    <div class="bfly" id="bfly6"><img src="视觉素材/nekomomo/ready/bfly.png" alt=""></div>
+
+    <!-- 星光 -->
+    <span class="sparkle" style="top:210px;left:260px;font-size:28px">✦</span>
+    <span class="sparkle" style="top:190px;left:860px;font-size:22px;animation-delay:-.8s">✦</span>
+    <span class="sparkle" style="top:520px;left:100px;font-size:24px;animation-delay:-1.5s">✦</span>
+    <span class="sparkle" style="top:980px;left:1020px;font-size:26px;animation-delay:-.4s">✦</span>
+    <span class="sparkle" style="top:1320px;left:130px;font-size:20px;animation-delay:-1.9s">✦</span>
+    <span class="sparkle" style="top:1750px;left:980px;font-size:24px;animation-delay:-1.1s">✦</span>
+    <span class="sparkle" style="top:1480px;left:520px;font-size:18px;animation-delay:-2.3s">✦</span>
+
+    <!-- 微尘 -->
+    <span class="dust" style="top:700px;left:200px;width:6px;height:6px;animation-delay:0s"></span>
+    <span class="dust" style="top:900px;left:900px;width:5px;height:5px;animation-delay:-2s"></span>
+    <span class="dust" style="top:1100px;left:300px;width:7px;height:7px;animation-delay:-3.5s"></span>
+    <span class="dust" style="top:500px;left:980px;width:4px;height:4px;animation-delay:-1s"></span>
+    <span class="dust" style="top:1600px;left:700px;width:5px;height:5px;animation-delay:-4s"></span>
+
+    <!-- 挂断遮罩 -->
+    <div id="endOverlay" v-if="ended" @click="toggleCall" v-cloak>
+      <div class="t1">通话结束 ♡</div>
+      <div class="t2">点击任意处重拨</div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js"></script>
+<script>
+const { createApp } = Vue;
+const app = createApp({
+  data(){
+    return {
+      micMuted: false,
+      speakerOn: false,
+      ended: false,
+      bubbleText: '你在想我嘛～？',
+      draft: '',
+    };
+  },
+  methods:{
+    toggleCall(){
+      this.ended = !this.ended;
+    },
+    send(){
+      const text = this.draft.trim();
+      if(!text) return;
+      this.bubbleText = text;
+      this.draft = '';
+      // 预留后端接入：可替换为 WebSocket / fetch
+      if(typeof window.onNekomomoSend === 'function'){
+        try { window.onNekomomoSend(text); } catch(e){ console.warn(e); }
+      }
+    },
+    /** 外部/后端设置气泡文案 */
+    setBubble(text){
+      if(text != null && String(text).length) this.bubbleText = String(text);
+    },
+    fit(){
+      const scale = Math.min(innerWidth / 1152, innerHeight / 2048);
+      const stage = document.getElementById('stage');
+      const wrap = document.getElementById('wrap');
+      stage.style.transform = `scale(${scale})`;
+      wrap.style.width = (1152 * scale) + 'px';
+      wrap.style.height = (2048 * scale) + 'px';
+    }
+  },
+  mounted(){
+    this.fit();
+    addEventListener('resize', this.fit);
+  }
+});
+window.nekomomoApp = app.mount('#stage');
+</script>
+</body>
+</html>

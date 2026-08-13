@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>手机语音 · open-xiaoai</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  background:#0f1117;color:#e8eaed;
+  min-height:100vh;display:flex;flex-direction:column;align-items:center;
+  padding:24px 16px;gap:16px;
+}
+h1{font-size:1.15rem;font-weight:600;color:#a5b4fc}
+.ring{
+  width:120px;height:120px;border-radius:50%;
+  border:3px solid #374151;display:flex;align-items:center;justify-content:center;
+  background:#1a1d27;transition:all .3s;
+}
+.ring.idle{border-color:#4b5563}
+.ring.wait{border-color:#f59e0b;box-shadow:0 0 24px rgba(245,158,11,.25)}
+.ring.listen{border-color:#818cf8;box-shadow:0 0 28px rgba(129,140,248,.3)}
+.ring.think{border-color:#22d3ee;box-shadow:0 0 28px rgba(34,211,238,.25)}
+.ring.speak{border-color:#f43f5e;box-shadow:0 0 36px rgba(244,63,94,.4);animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 50px rgba(244,63,94,.7)}}
+.icon{font-size:2.4rem}
+.state{font-size:.9rem;color:#9ca3af;text-align:center;min-height:1.4em}
+.kws{font-size:.75rem;color:#a5b4fc;background:#1a1d27;padding:6px 12px;border-radius:8px;min-height:1.6em}
+.bar{width:100%;max-width:320px;height:4px;background:#1f2937;border-radius:2px;overflow:hidden}
+.bar-fill{height:100%;width:0;background:#818cf8;transition:width .05s}
+.row{display:flex;gap:12px;width:100%;max-width:320px}
+.btn{
+  flex:1;padding:14px;border:none;border-radius:14px;font-size:1rem;font-weight:600;
+  cursor:pointer;color:#fff;
+}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn-bye{background:#7c3aed}
+.btn-int{background:#e11d48}
+.btn-mic{background:#2563eb;width:100%;max-width:320px}
+.log{
+  width:100%;max-width:320px;max-height:100px;overflow-y:auto;
+  background:#111827;border-radius:8px;padding:8px;font-size:.65rem;
+  font-family:ui-monospace,monospace;color:#6b7280;
+}
+.hint{font-size:.7rem;color:#6b7280;text-align:center;max-width:320px;line-height:1.4}
+.select-wrap{width:100%;max-width:320px}
+select{
+  width:100%;padding:12px;border-radius:12px;border:1px solid #374151;
+  background:#1a1d27;color:#e8eaed;font-size:.95rem;
+}
+select:disabled{opacity:.45}
+</style>
+</head>
+<body>
+<h1>手机语音输入</h1>
+<div class="select-wrap">
+  <select id="speakerSel" aria-label="选择应答音箱">
+    <option value="">加载音箱列表…</option>
+  </select>
+</div>
+<div class="ring idle" id="ring"><div class="icon" id="icon">🎤</div></div>
+<div class="state" id="state">正在连接…</div>
+<div class="kws" id="kws">—</div>
+<div class="bar"><div class="bar-fill" id="bar"></div></div>
+<button class="btn btn-mic" id="micBtn" type="button">开启麦克风</button>
+<div class="row">
+  <button class="btn btn-int" id="intBtn" type="button" disabled>打断</button>
+  <button class="btn btn-bye" id="byeBtn" type="button" disabled>再见</button>
+</div>
+<div class="hint">先选客厅/卧室音箱，再说「你好小助手」或「小秘书」唤醒<br>提示音与回复只在所选音箱播放 · 需 HTTPS</div>
+<div class="log" id="log"></div>
+<script>
+(() => {
+  const TARGET_SR = 16000;
+  const CHUNK_SAMPLES = 640; // 40ms @ 16k
+  const STORAGE_KEY = 'oxb_target_speaker';
+  let ws, audioCtx, mediaStream, processor, source, muteUplink = false;
+  let serverState = 'idle';
+  let pcmRemain = new Float32Array(0);
+  let captureRate = 48000;
+  let targetSpeaker = localStorage.getItem(STORAGE_KEY) || '';
+  let micStarted = false;
+  let wsConnecting = false;
+
+  const $ = id => document.getElementById(id);
+  function log(m) {
+    const t = new Date().toLocaleTimeString().slice(-8);
+    $('log').innerHTML = `[${t}] ${m}<br>` + $('log').innerHTML.split('<br>').slice(0, 8).join('<br>');
+  }
+  function setUI(state) {
+    serverState = state || 'idle';
+    const ring = $('ring');
+    ring.className = 'ring';
+    const busy = ['listening','thinking','speaking','wait_speaker','exiting'].includes(serverState);
+    $('intBtn').disabled = serverState !== 'speaking';
+    $('byeBtn').disabled = !busy;
+    $('speakerSel').disabled = busy;
+    const map = {
+      idle: ['idle', '🎤', micStarted ? '说「你好小助手」或「小秘书」唤醒' : '请选择音箱并开启麦克风'],
+      wait_speaker: ['wait', '🔊', '音箱提示音播放中…'],
+      listening: ['listen', '🎙️', '正在听…'],
+      thinking: ['think', '💭', '识别 / 思考中…'],
+      speaking: ['speak', '🔈', '音箱播放中（上行已静音）'],
+      exiting: ['wait', '👋', '正在退出…'],
+    };
+    const [cls, icon, text] = map[serverState] || map.idle;
+    ring.classList.add(cls);
+    $('icon').textContent = icon;
+    $('state').textContent = text;
+  }
+
+  function downsample(input, inRate, outRate) {
+    if (inRate === outRate) return input;
+    const ratio = inRate / outRate;
+    const newLen = Math.floor(input.length / ratio);
+    const out = new Float32Array(newLen);
+    for (let i = 0; i < newLen; i++) {
+      const idx = i * ratio;
+      const i0 = Math.floor(idx);
+      const i1 = Math.min(i0 + 1, input.length - 1);
+      const frac = idx - i0;
+      out[i] = input[i0] * (1 - frac) + input[i1] * frac;
+    }
+    return out;
+  }
+
+  function floatTo16(f32) {
+    const i16 = new Int16Array(f32.length);
+    for (let i = 0; i < f32.length; i++) {
+      const s = Math.max(-1, Math.min(1, f32[i]));
+      i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return i16;
+  }
+
+  function sendPcm(i16) {
+    if (!ws || ws.readyState !== 1 || muteUplink || !micStarted) return;
+    let sum = 0;
+    for (let i = 0; i < i16.length; i++) sum += Math.abs(i16[i]);
+    const level = Math.min(100, Math.round((sum / i16.length) / 50));
+    $('bar').style.width = level + '%';
+    ws.send(i16.buffer);
+  }
+
+  /** 在 devices 里把 sn/id/name 归一成 option 的 value（优先 config id） */
+  function normalizeTarget(devices, key) {
+    if (!key) return '';
+    const list = Array.isArray(devices) ? devices : [];
+    for (const d of list) {
+      const id = String(d.id || '');
+      const sn = String(d.sn || '');
+      const name = String(d.name || '');
+      if (key === id || key === sn || key === name) return id || sn;
+    }
+    // 尾号匹配，如 01247 / A5WT01247
+    const tail = String(key).split('/').pop();
+    for (const d of list) {
+      const sn = String(d.sn || '');
+      if (sn.endsWith(tail) || sn.split('/').pop() === tail) return String(d.id || sn);
+    }
+    return key;
+  }
+
+  function renderSpeakers(devices, preferred) {
+    const sel = $('speakerSel');
+    // 用户选择优先，绝不被 default_id 抢走
+    const want = normalizeTarget(devices, targetSpeaker || preferred || sel.value);
+    const list = Array.isArray(devices) ? devices : [];
+    // 列表内容未变且选中未变时跳过 DOM 重建，避免下拉「闪」
+    const sig = list.map(d => `${d.id}|${d.sn}|${d.online}|${d.name}`).join(';') + '#' + want;
+    if (sel.dataset.sig === sig && sel.options.length > 1) {
+      return;
+    }
+    sel.dataset.sig = sig;
+
+    sel.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = list.length ? '选择应答音箱…' : '暂无在线音箱';
+    sel.appendChild(placeholder);
+    list.forEach((d) => {
+      const opt = document.createElement('option');
+      const id = String(d.id || d.sn || '');
+      opt.value = id;
+      const online = d.online !== false;
+      opt.disabled = !online;
+      const snShort = (d.sn || id).split('/').pop() || id;
+      const label = (d.name && d.name !== id) ? d.name : snShort;
+      opt.textContent = online
+        ? (label === snShort ? snShort : `${label} · ${snShort}`)
+        : `${label}（离线）`;
+      sel.appendChild(opt);
+    });
+    if (want) {
+      const exists = Array.from(sel.options).some(o => o.value === want && !o.disabled);
+      if (exists) {
+        sel.value = want;
+        if (targetSpeaker !== want) {
+          targetSpeaker = want;
+          localStorage.setItem(STORAGE_KEY, targetSpeaker);
+        }
+      }
+    }
+    // 仅：尚未选择 + 恰好一台在线 → 自动选中
+    if (!targetSpeaker && !sel.value) {
+      const onlineOpts = Array.from(sel.options).filter(o => o.value && !o.disabled);
+      if (onlineOpts.length === 1) {
+        sel.value = onlineOpts[0].value;
+        targetSpeaker = sel.value;
+        localStorage.setItem(STORAGE_KEY, targetSpeaker);
+        pushTargetIfConnected();
+      }
+    } else if (targetSpeaker && sel.value !== targetSpeaker) {
+      // 用户已选但 option 暂时对不上（重连 sn 变化）：保持 targetSpeaker，不强制改
+      const exists = Array.from(sel.options).some(o => o.value === targetSpeaker && !o.disabled);
+      if (exists) sel.value = targetSpeaker;
+    }
+  }
+
+  async function fetchSpeakers() {
+    try {
+      const res = await fetch('/api/speakers?_=' + Date.now(), { cache: 'no-store' });
+      const body = await res.json();
+      const data = body.data || body;
+      const devices = (data && data.devices) || [];
+      // 只刷新列表，不把 default 当成用户选择
+      renderSpeakers(devices, null);
+      const online = devices.filter(d => d.online !== false).length;
+      // 降低刷屏：仅数量变化时打 log
+      const mark = online + '/' + devices.length;
+      if (selLogMark !== mark) {
+        selLogMark = mark;
+        log(`音箱列表 ${mark} 在线`);
+      }
+    } catch (e) {
+      log('拉取音箱列表失败: ' + (e.message || e) + '（请确认已安装最新证书）');
+    }
+  }
+  let selLogMark = '';
+
+  function pushTargetIfConnected() {
+    if (ws && ws.readyState === 1 && targetSpeaker) {
+      ws.send(JSON.stringify({ type: 'set_target_speaker', id: targetSpeaker }));
+    }
+  }
+
+  function connectWs() {
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    if (wsConnecting) return;
+    wsConnecting = true;
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${location.host}/ws`;
+    ws = new WebSocket(url);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      wsConnecting = false;
+      log('WS 已连接');
+      const hello = {
+        type: 'hello',
+        client: 'android-web',
+        version: 1,
+        capture_rate: captureRate,
+        stream_rate: TARGET_SR,
+      };
+      if (targetSpeaker) hello.target_speaker = targetSpeaker;
+      ws.send(JSON.stringify(hello));
+      setUI(serverState || 'idle');
+    };
+    ws.onclose = () => {
+      wsConnecting = false;
+      log('WS 断开，重连中…');
+      setUI('idle');
+      setTimeout(connectWs, 1500);
+    };
+    ws.onerror = () => {
+      wsConnecting = false;
+      log('WS 错误');
+    };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return;
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'hello_ack') {
+        log('握手成功');
+        // 仅在本地尚未选择时采用服务端 target；不覆盖用户手动选择
+        if (!targetSpeaker && m.target_speaker) {
+          targetSpeaker = m.target_speaker;
+          localStorage.setItem(STORAGE_KEY, targetSpeaker);
+        }
+        // 同步当前选择到服务端
+        pushTargetIfConnected();
+        ws.send(JSON.stringify({ type: 'list_speakers' }));
+      }
+      if (m.type === 'speakers') {
+        // 用户选择优先；服务端 target 仅作 preferred 回填
+        renderSpeakers(m.devices || [], targetSpeaker || m.target_speaker || null);
+      }
+      if (m.type === 'state' && m.state) setUI(m.state);
+      if (m.type === 'kws_detect') {
+        $('kws').textContent = `KWS[${m.layer}]: ${m.text}`;
+        log(`KWS ${m.layer}: ${m.text}`);
+      }
+      if (m.type === 'asr_final') {
+        $('kws').textContent = `ASR: ${m.text}`;
+        log(`ASR: ${m.text}`);
+      }
+      if (m.type === 'tts_start') { muteUplink = true; setUI('speaking'); }
+      if (m.type === 'tts_end') { muteUplink = false; }
+      if (m.type === 'error') log(`错误: ${m.code} ${m.message || ''}`);
+    };
+  }
+
+  async function startMic() {
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        }
+      });
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      captureRate = audioCtx.sampleRate || 48000;
+      log(`麦克风就绪 capture=${captureRate}Hz → ${TARGET_SR}Hz`);
+      source = audioCtx.createMediaStreamSource(mediaStream);
+      processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      source.connect(processor);
+      processor.connect(audioCtx.destination);
+      processor.onaudioprocess = (e) => {
+        if (muteUplink || !micStarted) return;
+        const input = e.inputBuffer.getChannelData(0);
+        const merged = new Float32Array(pcmRemain.length + input.length);
+        merged.set(pcmRemain);
+        merged.set(input, pcmRemain.length);
+        const down = downsample(merged, captureRate, TARGET_SR);
+        let offset = 0;
+        while (offset + CHUNK_SAMPLES <= down.length) {
+          const slice = down.subarray(offset, offset + CHUNK_SAMPLES);
+          sendPcm(floatTo16(slice));
+          offset += CHUNK_SAMPLES;
+        }
+        pcmRemain = down.subarray(offset);
+      };
+      micStarted = true;
+      $('micBtn').disabled = true;
+      $('micBtn').textContent = '麦克风已开启';
+      setUI('idle');
+      // 确保控制通道已建立
+      connectWs();
+      pushTargetIfConnected();
+    } catch (err) {
+      log('麦克风失败: ' + err.message);
+      $('state').textContent = '需要麦克风权限';
+    }
+  }
+
+  $('micBtn').onclick = () => {
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    startMic();
+  };
+  $('byeBtn').onclick = () => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'bye' }));
+  };
+  $('intBtn').onclick = () => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'interrupt' }));
+  };
+  $('speakerSel').onchange = () => {
+    const id = $('speakerSel').value;
+    targetSpeaker = id;
+    if (id) localStorage.setItem(STORAGE_KEY, id);
+    else localStorage.removeItem(STORAGE_KEY);
+    pushTargetIfConnected();
+    if (id) log(`目标音箱: ${id}`);
+  };
+
+  // 页面一打开就：拉列表 + 建控制 WS（不必先开麦）
+  fetchSpeakers();
+  connectWs();
+  setInterval(fetchSpeakers, 5000);
+  setInterval(() => {
+    if (ws && ws.readyState === 1 && serverState === 'idle') {
+      ws.send(JSON.stringify({ type: 'list_speakers' }));
+    }
+  }, 8000);
+
+  setUI('idle');
+})();
+</script>
+
+<a href="/" style="position:fixed;right:12px;bottom:12px;z-index:99;padding:10px 14px;border-radius:999px;background:#312e81;color:#e0e7ff;font-size:.75rem;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.35)">切换 nekomomo</a>
+
+</body>
+</html>
